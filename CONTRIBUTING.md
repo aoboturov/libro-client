@@ -48,3 +48,9 @@ Keep documentation current as part of the change, not as a follow-up — update 
 Releases are cut automatically when a PR is merged to `main`. The release workflow reads the merged PR's `semver:*` label to decide the bump: `semver:minor` or `semver:major` bump accordingly, and any other merge (including unlabeled) defaults to a **patch** bump. Add the `skip-release` label to a PR to opt out of a release entirely.
 
 A release tags `vX.Y.Z`, builds and pushes the multi-arch Docker image to the GitHub Container Registry (`ghcr.io/<owner>/<repo>:<version>` and `:latest`, with the workflow's own `GITHUB_TOKEN`), generates AI release notes, and publishes the GitHub Release. Check the package's visibility after its first publish (the repository's **Packages** → package settings): a private image can't be pulled without logging in, which TrueNAS and `docker pull` won't do by themselves. Publishing the Release then triggers a separate workflow that publishes the `libro-client` package to npm via Trusted Publishing (OIDC). The git tag is authoritative — `package.json` is bumped at build time to match it and is never committed back to `main`.
+
+## Security updates
+
+- `weekly-rebuild.yml` rebuilds the latest release every Monday with current Debian and Bun packages, smoke-tests it (`tests/smoke.sh`), scans it with Trivy (report only) and pushes it as `:latest` and `:X.Y.Z-YYYYMMDD`. It cuts no version. Pull requests that touch the image get the same build, test and scan without the push.
+- Dependabot is configured for weekly bun, Docker and GitHub Actions updates. On a fork, GitHub runs these only once they are enabled in the repository's security settings.
+- The `weekly-security` Claude skill (`.claude/skills/weekly-security`) audits the repository and prepares pull requests; it never merges.

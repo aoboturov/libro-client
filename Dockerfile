@@ -8,6 +8,9 @@ COPY package.json bun.lock /temp/dev/
 RUN cd /temp/dev && bun install --frozen-lockfile --production
 
 FROM base AS release
+# Debian security updates newer than the base image. Published images are built
+# without a layer cache so that this really runs.
+RUN apt-get update && apt-get upgrade -y && apt-get clean && rm -rf /var/lib/apt/lists/*
 # Each book as Libro.fm's single m4b where it has one (MP3 tracks where it
 # doesn't). Set LIBROFM_M4B=false for MP3 tracks throughout.
 ENV LIBROFM_M4B=true
