@@ -1,7 +1,15 @@
 import LibroFmClient, { CredentialsError } from "@/LibroFmClient";
-import { downloadFormat, parallelDownloads, pollIntervalMs } from "@/lib/Config";
+import {
+	downloadFormat,
+	logFormat,
+	metricsHost,
+	metricsPort,
+	parallelDownloads,
+	pollIntervalMs,
+} from "@/lib/Config";
 import { mapWithLimit } from "@/lib/Concurrency";
-import logger, { exitAfterLogs } from "@/lib/Logger";
+import logger, { exitAfterLogs, useJsonConsole } from "@/lib/Logger";
+import { metrics, startMetricsServer, type MetricsServer } from "@/lib/Metrics";
 
 const fn = "service";
 // How often a service waiting for new credentials says so again in the log.
@@ -9,11 +17,13 @@ const CREDENTIALS_REMINDER_MS = 60 * 60_000;
 
 let timer: ReturnType<typeof setInterval> | undefined;
 let stopping = false;
+let metricsServer: MetricsServer | undefined;
 
 /** Stop checking and exit once the logs are written. */
 const stop = (code: number) => {
 	stopping = true;
 	clearInterval(timer);
+	metricsServer?.stop();
 	exitAfterLogs(code);
 };
 
@@ -37,9 +47,20 @@ const waitForCredentials = (error: CredentialsError) => {
 
 async function main() {
 	// Read before logging in, so a bad setting fails right away.
+	if (logFormat() === "json") useJsonConsole();
+	const metricsOn = metricsPort();
+	const metricsAddress = metricsHost();
 	const pollInterval = pollIntervalMs();
 	const downloadsAtOnce = parallelDownloads();
 	const format = downloadFormat();
+	// Before logging in: a service waiting for credentials can be scraped too,
+	// and its last successful check stays at 0.
+	if (metricsOn !== undefined) {
+		metricsServer = startMetricsServer({
+			port: metricsOn,
+			hostname: metricsAddress,
+		});
+	}
 	const client = new LibroFmClient();
 	try {
 		await client.init();
@@ -79,8 +100,10 @@ async function main() {
 			try {
 				const filepath = await client.downloadBook(book, false, false, format);
 				logger.info(`Downloaded ${book.title} to ${filepath}`, { fn });
+				metrics.recordDownload();
 				return true;
 			} catch (error) {
+				metrics.recordDownloadError();
 				logger.error(
 					`${(error as Error).message} Trying again at the next check.`,
 					{ fn }
@@ -101,10 +124,13 @@ async function main() {
 		isRunning = true;
 
 		try {
-			// A rejected token is cleared; log in again instead of failing
-			// every check until the service is restarted.
-			await client.ensureLoggedIn();
-			const newBooks = await scanLibrary();
+			// A failed login counts as a failed check in the metrics too.
+			const newBooks = await metrics.trackScan(async () => {
+				// A rejected token is cleared; log in again instead of failing
+				// every check until the service is restarted.
+				await client.ensureLoggedIn();
+				return scanLibrary();
+			});
 			if (newBooks.length > 0) await downloadBooks(newBooks);
 		} catch (error) {
 			if (error instanceof CredentialsError) return waitForCredentials(error);

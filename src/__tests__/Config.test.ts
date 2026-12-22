@@ -7,7 +7,11 @@ import Config, {
 	DEFAULT_FORMAT,
 	DEFAULT_PARALLEL_DOWNLOADS,
 	downloadFormat,
+	DEFAULT_METRICS_HOST,
 	DEFAULT_POLL_MINUTES,
+	logFormat,
+	metricsHost,
+	metricsPort,
 	parallelDownloads,
 	pollIntervalMs,
 	resolveDir,
@@ -325,6 +329,61 @@ describe("Config", () => {
 		test("rejects anything that is not a yes or a no", () => {
 			for (const bad of ["m4b", "mp3", "2", "enabled", "y"]) {
 				expect(() => downloadFormat(bad)).toThrow("LIBROFM_M4B must be true or false");
+			}
+		});
+	});
+
+	describe("logFormat", () => {
+		test("text unless LIBROFM_LOG_FORMAT says json", () => {
+			expect(logFormat(undefined)).toBe("text");
+			expect(logFormat(" ")).toBe("text");
+			expect(logFormat("text")).toBe("text");
+			expect(logFormat(" JSON ")).toBe("json");
+		});
+
+		test("rejects anything else", () => {
+			for (const bad of ["yaml", "true", "logfmt"]) {
+				expect(() => logFormat(bad)).toThrow("LIBROFM_LOG_FORMAT must be text or json");
+			}
+		});
+	});
+
+	describe("metricsPort", () => {
+		test("no endpoint unless LIBROFM_METRICS_PORT is set", () => {
+			expect(metricsPort(undefined)).toBeUndefined();
+			expect(metricsPort("")).toBeUndefined();
+			expect(metricsPort("  ")).toBeUndefined();
+		});
+
+		test("accepts a port number", () => {
+			expect(metricsPort("9464")).toBe(9464);
+			expect(metricsPort("1")).toBe(1);
+			expect(metricsPort("65535")).toBe(65535);
+		});
+
+		test("rejects what is not a port instead of falling back to one", () => {
+			for (const bad of ["0", "-1", "65536", "94.64", "true", "abc"]) {
+				expect(() => metricsPort(bad)).toThrow("LIBROFM_METRICS_PORT");
+			}
+		});
+	});
+
+	describe("metricsHost", () => {
+		test("this machine only unless LIBROFM_METRICS_HOST says otherwise", () => {
+			expect(DEFAULT_METRICS_HOST).toBe("127.0.0.1");
+			expect(metricsHost(undefined)).toBe("127.0.0.1");
+			expect(metricsHost(" ")).toBe("127.0.0.1");
+		});
+
+		test("accepts addresses and host names", () => {
+			for (const host of ["0.0.0.0", "::", "::1", "192.168.1.5", "nas.local"]) {
+				expect(metricsHost(` ${host} `)).toBe(host);
+			}
+		});
+
+		test("rejects anything else", () => {
+			for (const bad of ["http://0.0.0.0", "0.0.0.0/8", "a b", "host;rm"]) {
+				expect(() => metricsHost(bad)).toThrow("LIBROFM_METRICS_HOST");
 			}
 		});
 	});

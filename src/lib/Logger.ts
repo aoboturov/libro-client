@@ -2,6 +2,7 @@ import { format, transports, createLogger } from "winston";
 import path from "path";
 
 import { LOGS_DIR } from "./Directories";
+import { jsonLogLine } from "./LogFormat";
 import { redact, registerSecret, scrubString } from "./Security";
 
 const sillyLogFile = path.join(LOGS_DIR, "silly.log");
@@ -79,20 +80,42 @@ const fileTransport = (filename: string, level: string) =>
 		options: { flags: "a", mode: 0o600 },
 	});
 
+const consoleTransport = new transports.Console({
+	// Keep stdout clean for piped output (`history --format csv > f`).
+	stderrLevels: ["error", "warn"],
+	format: format.combine(
+		format.errors({ stack: true }),
+		format.splat(),
+		...(COLOR ? [format.colorize()] : []),
+		getFormat()
+	),
+});
+
+/** One redacted JSON object per line (see LogFormat.ts). */
+export function getJsonFormat() {
+	return format.combine(
+		format.errors({ stack: true }),
+		format.splat(),
+		format.timestamp(),
+		format.printf((info) => jsonLogLine(info))
+	);
+}
+
+/**
+ * Switch the console to one JSON object per line, for a log shipper. Only the
+ * background service does this (LIBROFM_LOG_FORMAT=json): the CLI's output is
+ * its result (`libro check --json | jq`) and must not be wrapped. The log
+ * files keep their text format.
+ */
+export function useJsonConsole(): void {
+	consoleTransport.format = getJsonFormat();
+}
+
 const logger = createLogger({
 	level: DEBUG_MODE ? "debug" : "info",
 
 	transports: [
-		new transports.Console({
-			// Keep stdout clean for piped output (`history --format csv > f`).
-			stderrLevels: ["error", "warn"],
-			format: format.combine(
-				format.errors({ stack: true }),
-				format.splat(),
-				...(COLOR ? [format.colorize()] : []),
-				getFormat()
-			),
-		}),
+		consoleTransport,
 		fileTransport(sillyLogFile, "silly"),
 		fileTransport(debugLogFile, "debug"),
 	],

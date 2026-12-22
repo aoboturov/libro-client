@@ -81,6 +81,60 @@ export function downloadFormat(
 	throw new Error(`LIBROFM_M4B must be true or false, got "${value}"`);
 }
 
+export type LogFormat = "text" | "json";
+
+/**
+ * How the background service writes its console log: the LIBROFM_LOG_FORMAT
+ * env var, `text` (the default) or `json`, one object per line.
+ */
+export function logFormat(
+	value: string | undefined = process.env.LIBROFM_LOG_FORMAT
+): LogFormat {
+	if (value === undefined || value.trim() === "") return "text";
+	const name = value.trim().toLowerCase();
+	if (name === "text" || name === "json") return name;
+	throw new Error(`LIBROFM_LOG_FORMAT must be text or json, got "${value}"`);
+}
+
+/**
+ * The port of the background service's Prometheus endpoint: the
+ * LIBROFM_METRICS_PORT env var, or undefined (no endpoint) if unset. The
+ * endpoint has no authentication, so it is never on by default.
+ */
+export function metricsPort(
+	value: string | undefined = process.env.LIBROFM_METRICS_PORT
+): number | undefined {
+	if (value === undefined || value.trim() === "") return undefined;
+	const port = Number(value);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new Error(
+			`LIBROFM_METRICS_PORT must be a port number from 1 to 65535, got "${value}"`
+		);
+	}
+	return port;
+}
+
+/** Only this machine (inside a container: only the container) can connect. */
+export const DEFAULT_METRICS_HOST = "127.0.0.1";
+
+/**
+ * The address the metrics endpoint listens on: the LIBROFM_METRICS_HOST env
+ * var, or 127.0.0.1 if unset. A container needs 0.0.0.0 for the port to be
+ * reachable from outside it.
+ */
+export function metricsHost(
+	value: string | undefined = process.env.LIBROFM_METRICS_HOST
+): string {
+	if (value === undefined || value.trim() === "") return DEFAULT_METRICS_HOST;
+	const host = value.trim();
+	if (!/^[A-Za-z0-9.:_[\]-]+$/.test(host)) {
+		throw new Error(
+			`LIBROFM_METRICS_HOST must be an IP address or host name, got "${value}"`
+		);
+	}
+	return host;
+}
+
 /**
  * A directory as the user typed it (`~/Books`, `../books`) made absolute, so
  * it means the same folder whatever the working directory is later.
