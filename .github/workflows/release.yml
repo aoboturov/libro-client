@@ -62,6 +62,9 @@ jobs:
   detect:
     name: Detect bump type
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       bump_type: ${{ steps.bump.outputs.type }}
       dry_run: ${{ steps.bump.outputs.dry_run }}
@@ -432,6 +435,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.tag }}
+          persist-credentials: false
 
       - name: Image name
         id: image
