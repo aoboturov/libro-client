@@ -8,3 +8,6 @@
 .env.*
 .git
 .gitignore
+/.claude
+/.github
+/tests

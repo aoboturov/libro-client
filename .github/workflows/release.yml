@@ -461,8 +461,10 @@ jobs:
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # Never from a cache: a cached `apt-get upgrade` layer would put old
+          # Debian packages back on :latest after a weekly rebuild.
+          pull: true
+          no-cache: true
 
       - name: Summary
         env:

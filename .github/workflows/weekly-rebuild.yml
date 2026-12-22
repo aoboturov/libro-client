@@ -1,0 +1,138 @@
+# Rebuilds the latest release every Monday, so :latest gets the Debian and Bun
+# security updates published since the release. No new version is cut: the code
+# is the release tag's, only the packages under it are newer.
+#
+# On a pull request that touches the image it builds, smoke-tests and scans
+# the same way, without pushing.
+name: Weekly image rebuild
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - package.json
+      - bun.lock
+      - tests/smoke.sh
+      - .github/workflows/weekly-rebuild.yml
+
+concurrency:
+  group: weekly-rebuild-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write  # push to ghcr.io; not used on pull requests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0  # tags
+          persist-credentials: false
+
+      - name: Pick what to build
+        id: source
+        run: |
+          set -euo pipefail
+          echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            exit 0
+          fi
+          TAG=$(git tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          git checkout -q "$TAG"
+          {
+            echo "tag=$TAG"
+            echo "version=${TAG#v}"
+            echo "revision=$(git rev-parse HEAD)"
+            echo "date=$(date -u +%Y%m%d)"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        if: github.event_name != 'pull_request'
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      # No cache-from here or in release.yml: a cached `apt-get upgrade` layer
+      # would ship old packages. The builder starts empty, so this build is
+      # fresh, and the push below reuses the very layers tested here.
+      - name: Build (amd64, local)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          load: true
+          pull: true
+          tags: libro:test
+
+      - name: Smoke test
+        run: tests/smoke.sh libro:test
+
+      # Report only: findings go to the run summary and a warning.
+      - name: Vulnerability scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: libro:test
+          format: table
+          output: trivy.txt
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Vulnerability summary
+        run: |
+          [ -s trivy.txt ] || echo "No fixable HIGH/CRITICAL vulnerabilities." > trivy.txt
+          cat trivy.txt
+          {
+            echo "### Trivy: fixable HIGH/CRITICAL"
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if grep -qE '^Total: [1-9]' trivy.txt; then
+            echo "::warning title=Trivy::The image has fixable HIGH/CRITICAL vulnerabilities; see the run summary"
+          fi
+
+      # A release may have started meanwhile; don't put the older one back
+      # on :latest.
+      - name: Check for a newer release
+        id: current
+        if: github.event_name != 'pull_request'
+        env:
+          TAG: ${{ steps.source.outputs.tag }}
+        run: |
+          set -euo pipefail
+          LATEST=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+          if [ "$LATEST" = "$TAG" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$LATEST was released during this run; not pushing the rebuild of $TAG"
+          fi
+
+      - name: Login to GitHub Container Registry
+        if: steps.current.outputs.push == 'true'
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push (amd64, arm64)
+        if: steps.current.outputs.push == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ steps.source.outputs.image }}:latest
+            ${{ steps.source.outputs.image }}:${{ steps.source.outputs.version }}-${{ steps.source.outputs.date }}
+          labels: |
+            org.opencontainers.image.version=${{ steps.source.outputs.version }}
+            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

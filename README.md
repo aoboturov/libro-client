@@ -118,7 +118,7 @@ The service stops on `SIGTERM` or `SIGINT` (`docker stop`, Ctrl-C). A download i
 
 ### Docker
 
-Every release publishes an image for amd64 and arm64 to `ghcr.io/aoboturov/libro-client`, tagged with its version and `latest`. To build and run your own instead:
+Every release publishes an image for amd64 and arm64 to `ghcr.io/aoboturov/libro-client`, tagged with its version and `latest`. `latest` is also rebuilt every Monday with current security updates, so pull it regularly; a version tag stays as released. To build and run your own instead:
 
 ```bash
 docker build -t libro .
