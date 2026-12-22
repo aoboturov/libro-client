@@ -35,7 +35,12 @@ src/
     InputHandler.ts — Interactive prompts (@inquirer/* for credentials, selection)
     Logger.ts       — Winston logger + @LogMethod decorator (redacts credentials). Log files are
                       kept across runs and rotated (3 × 10 MB per level); exitAfterLogs().
-                      Console colours only on a terminal (not in docker logs)
+                      Console colours only on a terminal (not in docker logs). useJsonConsole()
+                      switches the service's console to JSON lines (LIBROFM_LOG_FORMAT=json)
+    LogFormat.ts    — jsonLogLine(): one winston info as one redacted JSON line (side-effect free)
+    Metrics.ts      — Prometheus counters/gauges (text format 0.0.4, no dependencies) and the
+                      service's GET /metrics endpoint: off unless LIBROFM_METRICS_PORT is set,
+                      bound to 127.0.0.1 unless LIBROFM_METRICS_HOST says otherwise
     Security.ts     — Secret redaction, libro.fm host check, path guards, atomic (temp + rename)
                       and 0600 file writes, readJsonObject(), chmodIfPermitted() (EPERM from
                       a mount the app doesn't own, or a ZFS ACL, leaves the mode to the ACL)
@@ -129,6 +134,9 @@ is a second, hand-maintained reference (`LIBRO_FM_HEADERS` in its Dockerfile).
 | `LIBROFM_M4B` | No | `true`: Libro.fm's packaged m4b per book (MP3 where there is none); `false`: MP3 tracks. Default `false`, `true` in the Docker image; `get --m4b` / `--no-m4b` override it |
 | `LIBROFM_DOWNLOAD_DIR` | No | Where books are saved (default `downloads/`, or the folder chosen at the first interactive run) |
 | `LIBROFM_DATA_DIR` | No | Where config, state, logs and cache live (default `data/`) |
+| `LIBROFM_LOG_FORMAT` | No | `json`: the service's console log as one JSON object per line. Default `text`. The CLI and the log files are not affected |
+| `LIBROFM_METRICS_PORT` | No | Port of the service's Prometheus `GET /metrics` endpoint. Unset (default): no endpoint |
+| `LIBROFM_METRICS_HOST` | No | Address the metrics endpoint listens on (default `127.0.0.1`; `0.0.0.0` in a container that is scraped from outside) |
 
 Only the username, auth token and download directory are persisted to `data/config/config.json`
 (mode `0600`; `data/` is `0700`). Environment variables override the saved values, and when
@@ -154,4 +162,10 @@ start.
   strips the signed part URLs from what `saveMetadata` and `State.addBook` keep.
 - The service and the CLI log only through `logger` (never `console.*`), so every line is
   redacted. After a final log line, exit with `exitAfterLogs()` rather than `process.exit()`.
+- The JSON console format (`jsonLogLine`) runs the same `redact()`/`scrubString()` as the text
+  format. Never write a log line past the logger (no `process.stdout.write` of log text).
+- The metrics endpoint has no authentication. It stays off by default and on 127.0.0.1 unless
+  configured, serves only `GET /metrics`, and exposes counts and timestamps only: never add a
+  metric or label whose value comes from the library, the config or the environment (titles,
+  ISBNs, usernames, paths, versions).
 - `.dockerignore` excludes `data/` — never bake `data/config` or `data/logs` into an image.

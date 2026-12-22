@@ -116,6 +116,43 @@ If Libro.fm rejects the username or password, or there are none, the service sto
 
 The service stops on `SIGTERM` or `SIGINT` (`docker stop`, Ctrl-C). A download in progress is dropped: it never reaches the download folder half done, and the next start downloads the book again.
 
+### Metrics
+
+The service can serve [Prometheus](https://prometheus.io) metrics, so a check that keeps failing or has stopped shows up on a dashboard instead of only in the log. It is off unless you set `LIBROFM_METRICS_PORT`:
+
+```bash
+LIBROFM_METRICS_PORT=9464 bun run service.ts
+curl http://127.0.0.1:9464/metrics
+```
+
+The endpoint has **no authentication**, so it listens on `127.0.0.1` only: nothing outside the machine (or, in Docker, outside the container) can connect. To let a Prometheus on another host or in another container scrape it, set `LIBROFM_METRICS_HOST=0.0.0.0` and decide who can reach the port: publish it to the Docker host only (`-p 127.0.0.1:9464:9464`), or leave it unpublished on a network shared with Prometheus. Don't publish it to the internet. The service warns in its log whenever it listens on anything other than this machine.
+
+It serves `GET /metrics` and nothing else, and only counts and timestamps: no titles, ISBNs, account names, paths or version numbers. If the port is taken, the service logs a warning and keeps downloading without metrics.
+
+| Metric | Type | Labels | Meaning |
+|--------|------|--------|---------|
+| `libro_last_successful_sync_timestamp_seconds` | gauge | none | Unix time a library check last completed with no error, whether or not it found new books. `0` until the first success. |
+| `libro_last_scan_timestamp_seconds` | gauge | none | Unix time the last check finished, successful or not. `0` until the first one finishes. |
+| `libro_scans_total` | counter | `result` = `success` or `error` | Checks finished, by result. A failed login counts as a failed check. |
+| `libro_books_downloaded_total` | counter | none | Books downloaded. |
+| `libro_errors_total` | counter | `stage` = `scan` or `download` | Errors, by stage. |
+
+To alert on a service that has stopped syncing, including one that is waiting for new credentials, use the age of the last success. It reads as a huge number (the current Unix time) while no check has succeeded since the start:
+
+```promql
+time() - libro_last_successful_sync_timestamp_seconds > 3 * 3600
+```
+
+### Logging
+
+The service's console log is plain text. Set `LIBROFM_LOG_FORMAT=json` for one JSON object per line instead, which a log shipper (Grafana Alloy, Promtail, Fluent Bit) reads as one entry per event, stack traces included:
+
+```json
+{"ts":"2026-12-22T10:44:38.714Z","level":"error","logger":"service","msg":"Check failed: HTTP 503 Service Unavailable. Trying again at the next check.","fn":"service"}
+```
+
+`ts` is RFC 3339, `level` is `error`, `warn`, `info` or `debug`, `logger` is where the line comes from (`service`, `metrics`, `LibroFmClient`, ...) and `msg` is the message. A logged error adds `error` (its message) and `stack` (the whole stack as one string). Passwords, tokens and signed download links are redacted exactly as in the text format. The setting changes the service's console only: the CLI's output and the files in `data/logs/` stay as they are.
+
 ### Docker
 
 Every release publishes an image for amd64 and arm64 to `ghcr.io/aoboturov/libro-client`, tagged with its version and `latest`. `latest` is also rebuilt every Monday with current security updates, so pull it regularly; a version tag stays as released. To build and run your own instead:
@@ -179,6 +216,9 @@ LIBROFM_PARALLEL_DOWNLOADS=4        # books downloaded at the same time, by the 
 LIBROFM_M4B=true                    # one m4b file per book where Libro.fm has one, instead of MP3 tracks (default: false; true in the Docker image)
 LIBROFM_DOWNLOAD_DIR=<path>         # where books go (default: ./downloads, or the folder chosen at the first interactive run)
 LIBROFM_DATA_DIR=<path>             # where settings, the session token and logs live (default: ./data)
+LIBROFM_LOG_FORMAT=json             # background service: console log as one JSON object per line (default: text)
+LIBROFM_METRICS_PORT=9464           # background service: serve Prometheus metrics on this port (default: off)
+LIBROFM_METRICS_HOST=0.0.0.0        # address the metrics endpoint listens on (default: 127.0.0.1, this machine only)
 ```
 
 Environment variables take precedence over the values saved in `data/config/config.json`.
@@ -188,7 +228,7 @@ Environment variables take precedence over the values saved in `data/config/conf
 - Your password is only sent to `https://libro.fm/oauth/token`. It is never written to disk: after
   the first login, only your username and the session token are kept in `data/config/config.json`,
   readable by your user only.
-- Logs in `data/logs/` redact passwords, tokens and signed download links. They are kept across
+- Logs, on the console (text or JSON) and in `data/logs/`, redact passwords, tokens and signed download links. They are kept across
   runs and rotated (at most 3 files of 10 MB per level), so the log of a crash survives the restart.
 - The `metadata.json` saved next to each book, and `data/config/state.json`, keep the download
   manifest without its signed, expiring part URLs, so a shared download folder never holds a
