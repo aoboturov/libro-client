@@ -17,7 +17,8 @@
 # Left inlined for now; the migration is a tracked follow-up, not a blocker.
 #
 # Publishing to npm is handled by a separate `publish-npm.yml` workflow
-# that triggers off the GitHub Release event.
+# that triggers off the GitHub Release event. Only jedwards1230/libro-client owns
+# the npm package, so a fork neither publishes there nor mentions npm in its notes.
 
 name: Release
 
@@ -510,12 +511,14 @@ jobs:
             echo "docker pull ${IMAGE}:${VERSION}"
             echo '```'
             echo ""
-            echo "### npm"
-            echo ""
-            echo '```bash'
-            echo "npm install -g libro-client@${VERSION}"
-            echo '```'
-            echo ""
+            if [ "$GITHUB_REPOSITORY" = "jedwards1230/libro-client" ]; then
+              echo "### npm"
+              echo ""
+              echo '```bash'
+              echo "npm install -g libro-client@${VERSION}"
+              echo '```'
+              echo ""
+            fi
             echo "---"
             echo ""
           } > /tmp/release_body.md
@@ -530,6 +533,7 @@ jobs:
           make_latest: true
 
       - name: Trigger npm publish workflow
+        if: github.repository == 'jedwards1230/libro-client'
         # The `release: published` event won't fire publish-npm.yml when the
         # release is created by GITHUB_TOKEN (GitHub's anti-recursion safety),
         # so we dispatch it explicitly. workflow_dispatch from GITHUB_TOKEN
@@ -554,6 +558,8 @@ jobs:
             echo "| Version | ${VERSION} |"
             echo "| Bump | ${BUMP_TYPE} |"
             echo "| Image | \`${IMAGE}:${VERSION}\` |"
-            echo ""
-            echo "npm publishing dispatched to \`publish-npm.yml\` for tag \`${TAG}\`."
+            if [ "$GITHUB_REPOSITORY" = "jedwards1230/libro-client" ]; then
+              echo ""
+              echo "npm publishing dispatched to \`publish-npm.yml\` for tag \`${TAG}\`."
+            fi
           } >> "$GITHUB_STEP_SUMMARY"

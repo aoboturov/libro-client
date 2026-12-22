@@ -1,5 +1,8 @@
 # Publish libro-client to npm whenever a GitHub Release is published.
 #
+# Runs only in jedwards1230/libro-client, which owns the npm package. In a fork
+# the job is skipped.
+#
 # Uses npm Trusted Publishing (OIDC) — no NPM_TOKEN secret. The publisher
 # trust must be configured ONCE on npmjs.com:
 #   https://www.npmjs.com/package/libro-client/access → Trusted Publishers
@@ -54,6 +57,7 @@ permissions:
 jobs:
   publish:
     name: Publish to npm
+    if: github.repository == 'jedwards1230/libro-client'
     runs-on: ubuntu-latest
     steps:
       - name: Resolve tag
