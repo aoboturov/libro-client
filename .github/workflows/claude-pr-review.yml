@@ -1,6 +1,9 @@
 # Claude PR review — calls the shared reusable workflow in
 # jedwards1230/release-workflows (claude-code-action@v1, Haiku, review-team +
 # public marketplace + github_ci by default).
+#
+# Pinned to a commit, not the moving `v1` tag: the workflow receives this
+# repository's secrets. Dependabot (github-actions) proposes the updates.
 name: PR Review
 
 on:
@@ -16,7 +19,7 @@ permissions:
 jobs:
   review:
     if: github.event.action != 'closed'
-    uses: jedwards1230/release-workflows/.github/workflows/claude-pr-review.yml@v1
+    uses: jedwards1230/release-workflows/.github/workflows/claude-pr-review.yml@3025d5631a73b6ba292bcc98d43d37133b42ea1f # v1.14.0
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }} # preferred (subscription)
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -36,6 +39,6 @@ jobs:
     if: github.event.action == 'closed'
     permissions:
       actions: write
-    uses: jedwards1230/release-workflows/.github/workflows/claude-pr-review-cancel.yml@v1
+    uses: jedwards1230/release-workflows/.github/workflows/claude-pr-review-cancel.yml@3025d5631a73b6ba292bcc98d43d37133b42ea1f # v1.14.0
     with:
       review_workflow: "PR Review"

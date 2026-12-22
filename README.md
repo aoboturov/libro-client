@@ -133,7 +133,7 @@ docker-compose up -d
 
 The image downloads each book as one m4b file where Libro.fm has one (`LIBROFM_M4B=true`); set `LIBROFM_M4B=false` in its environment for MP3 tracks, one file per chapter.
 
-The image runs as root unless told otherwise. It also runs as any other user (`--user`, or `user:` in Compose) that can write to the mounted folders; nothing else in the image needs to be writable.
+The image runs as the unprivileged `bun` user (UID 1000). It also runs as any other user (`--user`, or `user:` in Compose) that can write to the mounted folders; nothing else in the image needs to be writable. Images up to v0.1.32 ran as root: if yours did, the files in the mounted folders belong to root, so either hand them over once (`chown -R 1000:1000 data downloads` on the host) or keep the old behaviour with `--user 0:0` / `user: "0:0"`.
 
 ### TrueNAS
 
