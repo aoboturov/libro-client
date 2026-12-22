@@ -13,5 +13,10 @@ FROM base AS release
 ENV LIBROFM_M4B=true
 COPY --from=install /temp/dev/node_modules ./node_modules
 COPY . .
+# Run unprivileged (the base image's `bun` user, UID 1000). Only the default
+# data and download folders need to be writable; mounted ones keep the
+# ownership they have on the host.
+RUN mkdir -p /app/data /app/downloads && chown bun:bun /app/data /app/downloads
+USER bun
 
 ENTRYPOINT [ "bun", "run", "service.ts" ]
