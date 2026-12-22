@@ -41,7 +41,6 @@ Keep documentation current as part of the change, not as a follow-up — update 
 
 - Open the PR against `main`.
 - Every PR runs CI. Resolve **all** review threads before the PR is merged.
-- An automated code review runs on each PR; address and resolve its threads like any other review.
 - A PR can be merged once CI is green and all review threads are resolved.
 
 ## Releases
